@@ -1,0 +1,157 @@
+---
+title: "Data Analysis Replication Assignment"
+author: "Andrew Thornton"
+date: "4/9/2026"
+editor: source
+---
+
+```{r setup}
+#| include: false
+# These are some {knitr} options I typically use to format my **Quarto** documents in a consistent way. You should feel free to alter these or use other "chunk options" as you see fit
+# Sometimes, for example, you might want to suppress warnings or messages, and that behavior can be set for specific code chunks individually at the start of the code chunk.
+knitr::opts_chunk$set(
+  eval = TRUE, # run code in code chunks
+  echo = TRUE, # render output of code chunks
+  warning = TRUE, # do not suppress "warnings"
+  message = TRUE, # do not suppress "messages"
+  comment = "##", # prefix for comment lines
+  tidy = TRUE,
+  tidy.opts = list(blank = FALSE, width.cutoff = 75),
+  fig.path = "images/",
+  fig.align = "center" # centers any images on the page
+)
+```
+
+## Introduction
+
+The objective of this paper was to explore the long term neuromechanical effects of chronic high heel wearing specifically on metabolic power, Achilles tendon stiffness, and triceps surae fascicle length. The researchers used motion capture to collect kinematic data, force instrumented treadmills to measure kinetics, B mode ultrasound to collect musculotendinous material properties, and step trackers for cycle data. The results found walking in heels resulted in increased Achilles tendon stiffness, decreased metabolic power, and shorter fascicle lengths compared to controls. I plan to replicate the between anova comparing groups' total daily step count, change in tendon stiffness, figure 2b which visualizes the changes in medial gastrocnemius optimal fascicle length, and the multiple linear regression with change in medial gastrocnemius fascicle length and Achilles tendon stiffness versus net metabolic power during walking
+
+## Visualization of Data
+
+```{r}
+library(tidyverse)
+library(mosaic)
+library(broom)
+
+f <- '/Users/andrewthornton/Downloads/Becketal_Heels_JApplPhysiol24(Sheet1).csv'
+d <- read_csv(f, col_names = TRUE)
+d <- d |> #winnowing the dataset to only the relevant variables
+  select(Participants, TimePointVsIntervention, Group, Tendonkt_Nmm, DailyShoeSteps_Avg, TotalDailySteps_Avg, NetMet_WalkingFlats_Wkg, LGAS_L0_mm)
+head(d)
+```
+
+There are two lines for each participant labeled "pre" or "post" intervention in the "TimePointVsIntervention" column. In the "Group" column, a nonuser is defined as someone who took fewer than 1000 steps in the heels per day on average, and they will act as a control for the users that wore the heels for more than 1000 steps per day on average. "Tendonkt_Nmm" defines the stiffness of the Achilles tendon in N/mm and will be used for measuring the effect of heels on tendon stiffness. "DailyShoeSteps_Avg" is the average number of steps taken in the high heels across the intervention per day. "TotalDailySteps_Avg" is the average daily steps taken in both the high heels and their everyday walking shoes. "NetMet_WalkingFlats_Wkg" is the participant's metabolic power during steady state walking. "LGAS_L0_mm" is the slack length, or resting length, of the medial gastrocnemius muscle fascicles.
+
+## Statistical Replications/Reanalysis
+
+```{r}
+# Descriptive Statistics
+
+# One way anova comparing total daily steps between users and nonusers
+anova <- d |>
+  filter(!is.na(TotalDailySteps_Avg)) |> # Removes NA values
+  filter(TotalDailySteps_Avg != 0) |> # Removes zeros
+  aov((TotalDailySteps_Avg) ~ Group, data = _)
+summary(anova) # p value of 0.873 suggests no statistical significance between groups
+
+# Calculating Cohen's d value (difference in sample means / pooled standard deviation)
+pooled_sd <- d |>
+  filter(!is.na(TotalDailySteps_Avg)) |> # Removes NA values
+  filter(TotalDailySteps_Avg != 0) |> # Removes zeros
+  summarize(sqrt((sd(TotalDailySteps_Avg[Group == "user"])^2 + sd(TotalDailySteps_Avg[Group == "nonuser"])^2) / 2))
+  
+(cohen_d <- d |> 
+  filter(!is.na(TotalDailySteps_Avg)) |> # Removes NA values
+  filter(TotalDailySteps_Avg != 0) |> # Removes zeros
+  summarize(cohen_d = (mean(TotalDailySteps_Avg[Group == "user"]) - mean(TotalDailySteps_Avg[Group == "nonuser"])) / pooled_sd) |>
+    pull(cohen_d)) # A d value of 0.14 further supports the lack of significant difference
+```
+
+In the above section, I was attempting to replicate the author's calculations of d and p values for the difference in total daily steps between users and nonusers using using a one way anova as specified in the methods. In the paper, they reported a p value of 0.873 and a d value of 0.139. I calculated p value of 0.873 and a d value of 0.139. Our values agree that there was no statistically significant difference between group regarding the total daily steps taken.
+
+
+```{r}
+# Inferential Statistics
+
+# Creating a new tibble for the percent change in tendon stiffness from pre to post for each participant
+deltaTkt <- d |>
+  group_by(Participants) |>
+  reframe(dTkt = (Tendonkt_Nmm[TimePointVsIntervention == "post"] - Tendonkt_Nmm[TimePointVsIntervention == "pre"]) / Tendonkt_Nmm[TimePointVsIntervention == "pre"] * 100, Group = Group[TimePointVsIntervention == "pre"])
+  
+# Using a one way anova to infer the relationship between group and change in tendon stiffness
+anova <- deltaTkt |>
+  aov((dTkt) ~ Group, data = _)
+summary(anova) # p value of 0.084 suggests a trend towards users' tendons getting stiffer compared to nonusers, but not statistically significant
+
+# Calculating Cohen's d
+pooled_sd <- deltaTkt |>
+  summarize(sqrt((sd(dTkt[Group == "user"])^2 + sd(dTkt[Group == "nonuser"])^2) / 2))
+(cohen_d <- deltaTkt |> 
+  summarize(cohen_d = (mean(dTkt[Group == "user"]) - mean(dTkt[Group == "nonuser"])) / pooled_sd) |>
+    pull(cohen_d)) # A cohen's d of 1.46 suggests a large effect size of usage group on change in stiffness
+
+# Creating a tibble for mean and sd for each group
+(group_summary <- deltaTkt |>
+  group_by(Group) |>
+  summarize(mean = mean(dTkt), s = sd(dTkt)))
+  
+```
+
+In the above section, I was attempting to replicate the author's calculations of d and p values for the percent change in Achilles tendon stiffness using using a one way anova. In the paper, they reported d = 2.889, P = 0.088. I calculated p value of 0.084 and a d value of 1.46. Our P values mostly line up, but I do not know where the drastic difference in d values comes from. Both of our values agree that there was a trend towards users having greater increases in AT stiffness with a large effect size. The paper reported user Achilles tendon stiffness increased (Avg ± SD: +16.7 ± 6.5%) while nonuser Achilles tendon stiffness decreased(Avg ± SD: -4.2 ± 7.8%). I found that user AT stiffness increased (+16.7 ± 13.05%) while nonuser AT stiffness decreased (-4.3 ± 15.6%). Once again, there is a large difference in standard deviation between mine and their calculations, but I haven't been able to nail down a reason. Most likely an error in how I created the deltaTkt tibble.
+
+
+```{r}
+# Inferential statistics
+
+# Replicating the multiple linear regression with change in medial gastrocnemius fascicle length and Achilles tendon stiffness versus net metabolic power during walking
+
+# Creating tibble for the differences in variables of interest
+deltas <- d |>
+  group_by(Participants) |>
+  reframe(dTkt = (Tendonkt_Nmm[TimePointVsIntervention == "post"] - Tendonkt_Nmm[TimePointVsIntervention == "pre"]) / Tendonkt_Nmm[TimePointVsIntervention == "pre"] * 100, Group = Group[TimePointVsIntervention == "pre"], dMetPower = (NetMet_WalkingFlats_Wkg[TimePointVsIntervention == "post"] - NetMet_WalkingFlats_Wkg[TimePointVsIntervention == "pre"]) / NetMet_WalkingFlats_Wkg[TimePointVsIntervention == "pre"] * 100, dFascicleLength = (LGAS_L0_mm[TimePointVsIntervention == "post"] - LGAS_L0_mm[TimePointVsIntervention == "pre"]) / LGAS_L0_mm[TimePointVsIntervention == "pre"] * 100)
+
+# Creating the linear model
+m <- lm(dMetPower ~ dTkt + dFascicleLength, data = deltas)
+summary(m) # This model predicts 21% of the variance in delta metabolic power but not significantly with P = 0.55 and r = -0.46
+```
+In the above section, I was trying to replicate the authors' analysis of the effect of change in AT stiffness and change in medial gastroc fascicle length on net metabolic power of walking in flats using a multiple linear regression. The authors reported an R^2 of 0.43, R of -0.655, and P of 0.478. My analysis resulted in an R^2 of 0.21, an R of -0.46, and a P of 0.549. The authors' analysis shows a much stronger effect of the explanatory variables on metabolic power than mine, with their R^2 suggesting a moderate correlation and mine suggesting a weak correlation despite both being insignificant. 
+
+
+```{r}
+# Data Visualization
+
+# Attempting to replicate figure 2B
+# Creating tibble with daily steps and change in fascicle length
+vis_data <- d |>
+  group_by(Participants) |>
+  summarise(steps_avg = DailyShoeSteps_Avg[TimePointVsIntervention == "post"], Group = Group[TimePointVsIntervention == "post"], dFascicleLength = (LGAS_L0_mm[TimePointVsIntervention == "post"] - LGAS_L0_mm[TimePointVsIntervention == "pre"]) / LGAS_L0_mm[TimePointVsIntervention == "pre"] * 100)
+
+# Creating the graph
+p <- vis_data |> 
+  ggplot(aes(x = steps_avg, y = dFascicleLength)) + # defining independent and dependent variables
+  geom_point(aes(color = Group, shape = Group), size = 10) + # defining the size color and shape of the datapoints as being by group
+  scale_color_manual(values = c("user" = "red", "nonuser" = "green")) + # setting the colors to match the original
+  scale_shape_manual(values = c("user" = 18, "nonuser" = 18)) + # setting the shape of the points to diamonds to match original
+  geom_smooth(method = "lm", color = "blue", se = FALSE) + # creating the trendline
+  labs( # making the key and axis labels
+    x = "Avg Steps per Day in High Heels",
+    y = "dMedial Gastrocnemius Optimal Fascicle Length (%)",
+    color = "Group",
+    shape = "Group"
+  )
+p
+#| out-width: "70%"
+knitr::include_graphics("images/Figure2B.pdf")
+```
+
+In the above section I attempted to recreate the graph in figure 2B relating steps in high heels to the change in gastroc fascicle length. My graph shows the same trend, relative positioning of datapoints, and similar aesthetics.
+
+## Summary/Discussion
+
+Overall, I feel like I was successful at recreating the analyses of the original paper. Notable exceptions are the standard deviations and d values of the change in tendon stiffness and the multiple linear regression. I believe the former of which could be due to poor programming on my part, but the ladder seems to be due to a lack of information provided by the authors. I checked to see if the discrepancies were due to a missing interaction variable, but that did not improve the results. Clearly there was some nonstandard multiple regression used beyond what was stated unless I have no clue how to do a multiple regression. 
+
+## References
+
+Habitually wearing high heels may improve user walking economy in any footwear
+Owen N. Beck, Jordyn N. Schroeder, and Gregory S. Sawicki
+Journal of Applied Physiology 2024 136:3, 567-572
